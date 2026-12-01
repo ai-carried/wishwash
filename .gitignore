@@ -1,0 +1,9 @@
+# Testzugänge niemals committen
+tests/test.env
+.env
+.env.*
+
+# System
+.DS_Store
+Thumbs.db
+node_modules/

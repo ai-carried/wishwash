@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>wishwash</title>
+  <meta name="description" content="Die Wunschliste für die ganze Familie">
+  <meta name="theme-color" content="#17482f">
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%8E%81%3C/text%3E%3C/svg%3E">
+  <link rel="stylesheet" href="css/style.css">
+  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js" defer></script>
+  <script src="js/config.js" defer></script>
+  <script src="js/app.js" defer></script>
+</head>
+<body>
+
+  <!-- Laden -->
+  <div id="view-loading" class="hero">
+    <div class="spinner" role="status" aria-label="Lädt"></div>
+  </div>
+
+  <!-- Nicht konfiguriert -->
+  <section id="view-config" class="hero" hidden>
+    <div class="auth-card">
+      <h1 class="brand">🎄 wishwash</h1>
+      <p id="config-text">Die App ist noch nicht eingerichtet. Trage Supabase-URL und anon-Key in <code>js/config.js</code> ein (siehe README).</p>
+    </div>
+  </section>
+
+  <!-- Anmeldung / Registrierung / Passwort vergessen -->
+  <section id="view-auth" class="hero" hidden>
+    <div class="auth-card">
+      <h1 class="brand">🎄 wishwash</h1>
+      <p class="tagline">Die Wunschliste für die ganze Familie</p>
+
+      <div class="segmented" role="tablist">
+        <button type="button" role="tab" data-auth-tab="login" aria-selected="true">Anmelden</button>
+        <button type="button" role="tab" data-auth-tab="register" aria-selected="false">Registrieren</button>
+      </div>
+
+      <p id="auth-msg" class="msg" role="status" hidden></p>
+
+      <form id="form-login" data-auth-panel="login">
+        <label>E-Mail
+          <input name="email" type="email" autocomplete="email" required>
+        </label>
+        <label>Passwort
+          <input name="password" type="password" autocomplete="current-password" required>
+        </label>
+        <button class="btn primary block" type="submit">Anmelden</button>
+        <button class="linkbtn" type="button" data-auth-tab="forgot">Passwort vergessen?</button>
+      </form>
+
+      <form id="form-register" data-auth-panel="register" hidden>
+        <label>Dein Name
+          <input name="displayName" maxlength="40" autocomplete="nickname" placeholder="z. B. Oma Rosi" required>
+        </label>
+        <label>E-Mail
+          <input name="email" type="email" autocomplete="email" required>
+        </label>
+        <label>Passwort <span class="opt">(mind. 8 Zeichen)</span>
+          <input name="password" type="password" autocomplete="new-password" minlength="8" required>
+        </label>
+        <button class="btn primary block" type="submit">Konto erstellen</button>
+      </form>
+
+      <form id="form-forgot" data-auth-panel="forgot" hidden>
+        <p class="hint">Gib deine E-Mail ein. Du bekommst einen Link, mit dem du ein neues Passwort setzen kannst.</p>
+        <label>E-Mail
+          <input name="email" type="email" autocomplete="email" required>
+        </label>
+        <button class="btn primary block" type="submit">Link senden</button>
+        <button class="linkbtn" type="button" data-auth-tab="login">Zurück zur Anmeldung</button>
+      </form>
+    </div>
+  </section>
+
+  <!-- Neues Passwort setzen (nach Klick auf Reset-Link) -->
+  <section id="view-recovery" class="hero" hidden>
+    <div class="auth-card">
+      <h1 class="brand">🎄 wishwash</h1>
+      <p class="tagline">Neues Passwort festlegen</p>
+      <p id="recovery-msg" class="msg" role="status" hidden></p>
+      <form id="form-recovery">
+        <label>Neues Passwort <span class="opt">(mind. 8 Zeichen)</span>
+          <input name="password" type="password" autocomplete="new-password" minlength="8" required>
+        </label>
+        <label>Passwort wiederholen
+          <input name="password2" type="password" autocomplete="new-password" minlength="8" required>
+        </label>
+        <button class="btn primary block" type="submit">Passwort speichern</button>
+        <button class="linkbtn" type="button" id="btn-recovery-cancel">Abbrechen</button>
+      </form>
+    </div>
+  </section>
+
+  <!-- Hauptansicht -->
+  <div id="view-app" hidden>
+    <header class="topbar">
+      <div class="topbar-inner">
+        <span class="logo">🎄 wishwash</span>
+        <button id="btn-profile" class="chip-btn" type="button" title="Namen ändern">👤 <span id="me-name"></span></button>
+        <button id="btn-logout" class="chip-btn" type="button">Abmelden</button>
+      </div>
+      <nav id="tabs" class="tabs" aria-label="Wunschlisten"></nav>
+    </header>
+
+    <main class="container">
+      <div class="list-head">
+        <h2 id="list-title"></h2>
+        <p id="list-sub" class="muted"></p>
+      </div>
+      <div id="list" class="grid"></div>
+    </main>
+
+    <button id="btn-add" class="fab" type="button">＋ Wunsch</button>
+  </div>
+
+  <!-- Dialog: Wunsch anlegen / bearbeiten -->
+  <dialog id="dlg-wish">
+    <form id="form-wish" novalidate>
+      <h2 id="wish-dlg-title">Neuer Wunsch</h2>
+      <p id="wish-msg" class="msg error" role="alert" hidden></p>
+
+      <label>Name
+        <input name="title" maxlength="120" required placeholder="z. B. Kuschelsocken">
+      </label>
+      <label>Beschreibung <span class="opt">(optional)</span>
+        <textarea name="description" rows="3" maxlength="2000" placeholder="Größe, Farbe, Variante …"></textarea>
+      </label>
+      <label>Link <span class="opt">(optional)</span>
+        <input name="link" type="text" inputmode="url" autocomplete="off" placeholder="https://…">
+      </label>
+
+      <fieldset class="img-field">
+        <legend>Bild <span class="opt">(optional)</span></legend>
+        <div class="img-row">
+          <img id="img-preview" alt="" hidden>
+          <div class="img-ctrls">
+            <label class="btn file-btn">📷 Foto hochladen
+              <input id="wish-file" type="file" accept="image/*" hidden>
+            </label>
+            <button type="button" class="btn ghost" id="btn-img-clear" hidden>Bild entfernen</button>
+          </div>
+        </div>
+        <label>oder Bild-Link
+          <input name="image_url" type="text" inputmode="url" autocomplete="off" placeholder="https://…/bild.jpg">
+        </label>
+      </fieldset>
+
+      <div class="dlg-actions">
+        <button type="button" class="btn ghost" data-close>Abbrechen</button>
+        <button type="submit" class="btn primary">Speichern</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Dialog: Übernahme übergeben -->
+  <dialog id="dlg-transfer">
+    <form id="form-transfer">
+      <h2>Übernahme übergeben</h2>
+      <p class="hint">„<span id="transfer-wish"></span>“ übernimmt dann:</p>
+      <label>Person
+        <select id="transfer-to" required></select>
+      </label>
+      <div class="dlg-actions">
+        <button type="button" class="btn ghost" data-close>Abbrechen</button>
+        <button type="submit" class="btn primary">Übergeben</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Dialog: Anzeigename -->
+  <dialog id="dlg-profile">
+    <form id="form-profile">
+      <h2>Dein Anzeigename</h2>
+      <label>Name
+        <input name="displayName" maxlength="40" required>
+      </label>
+      <div class="dlg-actions">
+        <button type="button" class="btn ghost" data-close>Abbrechen</button>
+        <button type="submit" class="btn primary">Speichern</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+</body>
+</html>
