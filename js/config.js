@@ -9,6 +9,7 @@
 // NIEMALS den service_role-/secret-Key hier eintragen!
 // ---------------------------------------------------------------
 window.WISHWASH_CONFIG = {
-  supabaseUrl: 'https://DEIN-PROJEKT.supabase.co',
-  supabaseAnonKey: 'DEIN-ANON-KEY'
+  supabaseUrl: 'https://kucrglvifsdaaoccvkrh.supabase.co',
+  supabaseAnonKey: 'sb_publishable_pdIZVMbvX3WHiY34usHgTg_sYkjNkfr'
 };
+
