@@ -34,7 +34,9 @@ const BASE = need('SUPABASE_URL').replace(/\/$/, '');
 const KEY = need('SUPABASE_ANON_KEY');
 
 // --- Mini-Client -------------------------------------------------------
-async function login(label, email, password) {
+const DOMAIN = process.env.USERNAME_DOMAIN || 'wishwash.local';
+async function login(label, username, password) {
+  const email = `${username.trim().toLowerCase()}@${DOMAIN}`;
   const r = await fetch(`${BASE}/auth/v1/token?grant_type=password`, {
     method: 'POST',
     headers: { apikey: KEY, 'Content-Type': 'application/json' },
@@ -72,9 +74,9 @@ const deniedWith = (res, code) => !res.ok && res.text.includes(code);
 const short = res => `HTTP ${res.status}: ${res.text.slice(0, 200)}`;
 
 // --- Testlauf ----------------------------------------------------------
-const A = await login('A', need('TEST_A_EMAIL'), need('TEST_A_PASSWORD'));
-const B = await login('B', need('TEST_B_EMAIL'), need('TEST_B_PASSWORD'));
-const C = await login('C', need('TEST_C_EMAIL'), need('TEST_C_PASSWORD'));
+const A = await login('A', need('TEST_A_USERNAME'), need('TEST_A_PASSWORD'));
+const B = await login('B', need('TEST_B_USERNAME'), need('TEST_B_PASSWORD'));
+const C = await login('C', need('TEST_C_USERNAME'), need('TEST_C_PASSWORD'));
 console.log('🔐 Alle drei Testkonten angemeldet.\n');
 
 const names = await api(C, 'GET', `profiles?select=id,display_name&id=in.(${A.id},${B.id},${C.id})`);

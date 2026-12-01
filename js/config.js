@@ -13,7 +13,7 @@ window.WISHWASH_CONFIG = {
   supabaseAnonKey: 'sb_publishable_pdIZVMbvX3WHiY34usHgTg_sYkjNkfr',
 
   // Login mit Benutzernamen: "MMuster" wird intern zu "mmuster@wishwash.local".
-  // Beim Anlegen im Supabase-Dashboard genau diese Adresse verwenden.
+  // Muss zu member_login_email() in supabase/schema.sql passen.
   usernameDomain: 'wishwash.local'
 };
 

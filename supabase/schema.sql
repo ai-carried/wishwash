@@ -1,10 +1,17 @@
 -- =====================================================================
 -- wishwash – Datenbank-Schema für Supabase
 -- ---------------------------------------------------------------------
--- Einmal komplett im Supabase SQL Editor ausführen (frisches Projekt).
+-- Einmal komplett im Supabase SQL Editor ausführen.
+-- (Neuaufbau: vorher reset.sql ausführen.)
+--
+-- Login nur mit Benutzername + Passwort. Supabase Auth braucht intern
+-- ein E-Mail-Feld; dort steht automatisch "<benutzername>@wishwash.local".
+-- Es werden nie Mails verschickt. Konten legt der Admin per SQL an:
+--
+--   select public.admin_create_member('MMuster', 'Max Muster', 'Start-Passwort-1');
 --
 -- Sicherheitskonzept in Kurzform:
---   * profiles   : Anzeigenamen, für alle angemeldeten Mitglieder lesbar.
+--   * profiles   : Benutzername + Anzeigename, für Mitglieder lesbar.
 --   * wishes     : Wünsche, für alle lesbar, nur vom Besitzer änderbar.
 --                  Enthält KEINE Information darüber, wer etwas übernimmt.
 --   * claims     : Wer hat welchen Wunsch übernommen. Für Clients
@@ -15,28 +22,16 @@
 --   * claim_wish / release_wish / transfer_claim:
 --                  RPC-Funktionen, die alle Schreibregeln serverseitig
 --                  prüfen. Nur darüber lassen sich Übernahmen ändern.
+--   * admin_*    : Konten verwalten – NUR im SQL Editor aufrufbar.
 -- =====================================================================
 
 
 -- ---------------------------------------------------------------------
--- 1) Freigabeliste: Nur diese E-Mail-Adressen dürfen ein Konto anlegen.
---    (Das Repo und der anon-Key sind öffentlich – ohne diese Liste
---     könnte sich jeder registrieren und eure Wünsche sehen.)
--- ---------------------------------------------------------------------
-create table public.allowed_emails (
-  email        text primary key check (email = lower(email)),
-  display_name text check (char_length(btrim(display_name)) between 1 and 40),  -- Startname fürs Profil
-  added_at     timestamptz not null default now()
-);
-alter table public.allowed_emails enable row level security;  -- keine Policies => nur Admin
-revoke all on public.allowed_emails from anon, authenticated;
-
-
--- ---------------------------------------------------------------------
--- 2) Profile (Anzeigename je Benutzer)
+-- 1) Profile
 -- ---------------------------------------------------------------------
 create table public.profiles (
   id           uuid primary key references auth.users(id) on delete cascade,
+  username     text not null unique check (username ~ '^[a-z0-9._-]{2,40}$'),
   display_name text not null check (char_length(btrim(display_name)) between 1 and 40),
   created_at   timestamptz not null default now()
 );
@@ -49,31 +44,28 @@ create policy profiles_update_own on public.profiles
 
 revoke all on public.profiles from anon, authenticated;
 grant select on public.profiles to authenticated;
-grant update (display_name) on public.profiles to authenticated;   -- nur der Name ist änderbar
+grant update (display_name) on public.profiles to authenticated;   -- nur der Anzeigename ist änderbar
 
--- Legt beim Registrieren automatisch ein Profil an – und blockiert
--- Registrierungen von E-Mail-Adressen, die nicht freigeschaltet sind.
+-- Legt zu jedem neuen Login-Konto das Profil an. Akzeptiert nur Konten,
+-- die über admin_create_member() entstanden sind (Markierung in
+-- raw_app_meta_data – die kann ein Client bei einer Registrierung
+-- nicht selbst setzen). Zweite Sicherung neben "Sign-ups aus".
 create or replace function public.handle_new_user()
 returns trigger
 language plpgsql
 security definer
 set search_path = ''
 as $$
-declare
-  v_name text;
 begin
-  select a.display_name into v_name from public.allowed_emails a where a.email = lower(new.email);
-  if not found then
-    raise exception 'EMAIL_NOT_ALLOWED';
+  if coalesce(new.raw_app_meta_data ->> 'wishwash_member', '') <> 'true' then
+    raise exception 'NOT_A_MEMBER';
   end if;
 
-  -- Name: aus der Freigabeliste, sonst aus den Metadaten, sonst Teil vor dem @
-  insert into public.profiles (id, display_name)
+  insert into public.profiles (id, username, display_name)
   values (
     new.id,
-    left(coalesce(nullif(btrim(v_name), ''),
-                  nullif(btrim(new.raw_user_meta_data ->> 'display_name'), ''),
-                  split_part(new.email, '@', 1)), 40)
+    new.raw_app_meta_data ->> 'username',
+    coalesce(nullif(btrim(new.raw_app_meta_data ->> 'display_name'), ''), new.raw_app_meta_data ->> 'username')
   );
   return new;
 end;
@@ -86,7 +78,7 @@ create trigger on_auth_user_created
 
 
 -- ---------------------------------------------------------------------
--- 3) Wünsche
+-- 2) Wünsche
 -- ---------------------------------------------------------------------
 create table public.wishes (
   id          uuid primary key default gen_random_uuid(),
@@ -132,7 +124,7 @@ create trigger wishes_touch_updated_at
 
 
 -- ---------------------------------------------------------------------
--- 4) Übernahmen (claims)
+-- 3) Übernahmen (claims)
 --
 --    Erweiterbar für mehrere Kollaboratoren:
 --    Pro Wunsch gibt es höchstens EINE Zeile mit role = 'lead'
@@ -158,7 +150,7 @@ revoke all on public.claims from anon, authenticated;
 
 
 -- ---------------------------------------------------------------------
--- 5) View wish_list – die einzige Leseschnittstelle für Übernahmen
+-- 4) View wish_list – die einzige Leseschnittstelle für Übernahmen
 --
 --    Die View läuft mit den Rechten ihres Eigentümers (postgres) und darf
 --    daher claims lesen. auth.uid() liefert trotzdem den anfragenden
@@ -195,7 +187,7 @@ grant select on public.wish_list to authenticated;
 
 
 -- ---------------------------------------------------------------------
--- 6) Schreib-Funktionen (RPC) – alle Regeln werden hier geprüft.
+-- 5) Schreib-Funktionen (RPC) – alle Regeln werden hier geprüft.
 --    Die Fehlertexte (z. B. ALREADY_CLAIMED) übersetzt das Frontend.
 -- ---------------------------------------------------------------------
 
@@ -304,6 +296,103 @@ grant  execute on function public.transfer_claim(uuid, uuid) to authenticated;
 
 
 -- ---------------------------------------------------------------------
+-- 6) Konten verwalten (NUR im SQL Editor – für die App gesperrt)
+-- ---------------------------------------------------------------------
+
+-- Interne Login-Adresse zu einem Benutzernamen. Muss zu
+-- usernameDomain in js/config.js passen.
+create or replace function public.member_login_email(p_username text)
+returns text language sql immutable set search_path = '' as $$
+  select lower(btrim(p_username)) || '@wishwash.local';
+$$;
+
+-- Neues Mitglied:  select public.admin_create_member('MMuster', 'Max Muster', 'Start-Passwort-1');
+create or replace function public.admin_create_member(p_username text, p_display_name text, p_password text)
+returns uuid
+language plpgsql
+set search_path = ''
+as $$
+declare
+  v_username text := lower(btrim(p_username));
+  v_email    text := public.member_login_email(p_username);
+  v_id       uuid := gen_random_uuid();
+begin
+  if v_username !~ '^[a-z0-9._-]{2,40}$' then
+    raise exception 'Ungültiger Benutzername "%": erlaubt sind a–z, 0–9, Punkt, Binde- und Unterstrich (2–40 Zeichen)', p_username;
+  end if;
+  if char_length(coalesce(p_password, '')) < 8 then
+    raise exception 'Passwort zu kurz (mind. 8 Zeichen)';
+  end if;
+  if exists (select 1 from auth.users u where u.email = v_email) then
+    raise exception 'Benutzername "%" ist schon vergeben', p_username;
+  end if;
+
+  insert into auth.users (
+    instance_id, id, aud, role, email, encrypted_password, email_confirmed_at,
+    raw_app_meta_data, raw_user_meta_data, created_at, updated_at,
+    confirmation_token, recovery_token, email_change, email_change_token_new
+  ) values (
+    '00000000-0000-0000-0000-000000000000', v_id, 'authenticated', 'authenticated',
+    v_email, extensions.crypt(p_password, extensions.gen_salt('bf')), now(),
+    jsonb_build_object('provider', 'email', 'providers', jsonb_build_array('email'),
+                       'wishwash_member', true, 'username', v_username,
+                       'display_name', coalesce(nullif(btrim(p_display_name), ''), v_username)),
+    '{}'::jsonb, now(), now(),
+    '', '', '', ''
+  );
+
+  insert into auth.identities (id, user_id, provider_id, provider, identity_data, last_sign_in_at, created_at, updated_at)
+  values (
+    gen_random_uuid(), v_id, v_id::text, 'email',
+    jsonb_build_object('sub', v_id::text, 'email', v_email, 'email_verified', true),
+    now(), now(), now()
+  );
+
+  return v_id;
+end;
+$$;
+
+-- Passwort zurücksetzen:  select public.admin_set_password('MMuster', 'Neues-Passwort-1');
+create or replace function public.admin_set_password(p_username text, p_password text)
+returns void
+language plpgsql
+set search_path = ''
+as $$
+begin
+  if char_length(coalesce(p_password, '')) < 8 then
+    raise exception 'Passwort zu kurz (mind. 8 Zeichen)';
+  end if;
+  update auth.users
+     set encrypted_password = extensions.crypt(p_password, extensions.gen_salt('bf')),
+         updated_at = now()
+   where email = public.member_login_email(p_username);
+  if not found then
+    raise exception 'Benutzername "%" gibt es nicht', p_username;
+  end if;
+end;
+$$;
+
+-- Mitglied löschen (inkl. Wünschen und Übernahmen):  select public.admin_delete_member('MMuster');
+create or replace function public.admin_delete_member(p_username text)
+returns void
+language plpgsql
+set search_path = ''
+as $$
+begin
+  delete from auth.users where email = public.member_login_email(p_username);
+  if not found then
+    raise exception 'Benutzername "%" gibt es nicht', p_username;
+  end if;
+end;
+$$;
+
+revoke execute on function public.member_login_email(text)                 from public, anon, authenticated;
+revoke execute on function public.admin_create_member(text, text, text)     from public, anon, authenticated;
+revoke execute on function public.admin_set_password(text, text)           from public, anon, authenticated;
+revoke execute on function public.admin_delete_member(text)                from public, anon, authenticated;
+
+
+-- ---------------------------------------------------------------------
 -- 7) Bild-Uploads (Supabase Storage)
 --    Öffentlicher Bucket: Bilder sind über ihre (zufällige) URL abrufbar.
 --    Hochladen/Löschen nur im eigenen Ordner <user-id>/...
@@ -332,11 +421,9 @@ notify pgrst, 'reload schema';
 
 
 -- ---------------------------------------------------------------------
--- 8) Familienmitglieder freischalten (Beispiel – anpassen & ausführen)
---    Danach im Dashboard: Authentication → Users → Add user
---    (gleiche E-Mail, Startpasswort, "Auto Confirm User" anhaken).
+-- 8) Erste Mitglieder anlegen (Beispiel – anpassen & ausführen)
 -- ---------------------------------------------------------------------
---    Login per Benutzername: "MMuster" => interne Adresse "mmuster@wishwash.local"
--- insert into public.allowed_emails (email, display_name) values
---   ('mmuster@wishwash.local', 'Max Muster'),
---   ('oma@wishwash.local',     'Oma Rosi');
+-- select public.admin_create_member('MMuster', 'Max Muster', 'Start-Passwort-1');
+-- select public.admin_create_member('OmaRosi', 'Oma Rosi',   'Start-Passwort-2');
+--
+-- Übersicht:   select username, display_name from public.profiles order by username;

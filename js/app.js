@@ -13,7 +13,7 @@
 
   const $ = (sel, root = document) => root.querySelector(sel);
   const $$ = (sel, root = document) => Array.from(root.querySelectorAll(sel));
-  const VIEWS = ['loading', 'config', 'auth', 'recovery', 'app'];
+  const VIEWS = ['loading', 'config', 'auth', 'app'];
   const showView = name => VIEWS.forEach(v => { $('#view-' + v).hidden = v !== name; });
 
   // ------------------------------------------------------------------
@@ -31,26 +31,20 @@
     return;
   }
 
-  // Den URL-Hash lesen, BEVOR supabase-js ihn verarbeitet und entfernt.
-  const hashParams = new URLSearchParams(location.hash.slice(1));
-  const hashError = hashParams.get('error_description') || hashParams.get('error');
-
   const state = {
     user: null,
     profiles: [],
     wishes: [],
     tab: readTab(),
-    recovery: hashParams.get('type') === 'recovery',
     loadedFor: null,
     editing: null,
     transferring: null
   };
 
   const sb = window.supabase.createClient(cfg.supabaseUrl, cfg.supabaseAnonKey, {
-    auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true }
+    auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: false }
   });
 
-  const appUrl = () => location.origin + location.pathname;
   const me = () => (state.user ? state.user.id : null);
 
   // ------------------------------------------------------------------
@@ -88,10 +82,6 @@
 
   const ERRORS = {
     'Invalid login credentials': 'Benutzername oder Passwort ist falsch.',
-    'Email not confirmed': 'Bitte bestätige zuerst deine E-Mail-Adresse (Link in der Mail).',
-    'User already registered': 'Für diese E-Mail gibt es schon ein Konto.',
-    'Database error saving new user': 'Diese E-Mail ist für wishwash nicht freigeschaltet. Bitte frag den Admin der Familie.',
-    'EMAIL_NOT_ALLOWED': 'Diese E-Mail ist für wishwash nicht freigeschaltet. Bitte frag den Admin der Familie.',
     'New password should be different': 'Das neue Passwort muss sich vom alten unterscheiden.',
     'OWN_WISH': 'Eigene Wünsche kann man nicht übernehmen.',
     'ALREADY_CLAIMED': 'Zu spät – dieser Wunsch ist schon vergeben.',
@@ -154,8 +144,7 @@
   // ------------------------------------------------------------------
   // Routing nach Anmeldestatus
   // ------------------------------------------------------------------
-  sb.auth.onAuthStateChange((event, session) => {
-    if (event === 'PASSWORD_RECOVERY') state.recovery = true;
+  sb.auth.onAuthStateChange((_event, session) => {
     // Supabase empfiehlt, im Callback keine weiteren Supabase-Aufrufe direkt
     // abzuwarten – deshalb per setTimeout entkoppeln.
     setTimeout(() => route(session), 0);
@@ -169,15 +158,8 @@
       state.wishes = [];
       state.profiles = [];
       showView('auth');
-      if (hashError && !route.shownHashError) {
-        route.shownHashError = true;
-        authMsg('Der Link ist ungültig oder abgelaufen. Bitte fordere einen neuen an.', 'error');
-        history.replaceState(null, '', appUrl());
-      }
       return;
     }
-
-    if (state.recovery) { showView('recovery'); return; }
 
     showView('app');
     if (state.loadedFor !== state.user.id) {
@@ -203,12 +185,11 @@
     ev.currentTarget.setAttribute('aria-expanded', String(!hint.hidden));
   });
 
-  // "MMuster" -> "mmuster@wishwash.local". Wer ein @ eintippt, meldet sich
-  // weiterhin mit einer normalen E-Mail-Adresse an (z. B. der Admin).
+  // "MMuster" -> "mmuster@wishwash.local" (interne Login-Adresse, siehe
+  // member_login_email() in schema.sql). Der Benutzer sieht davon nichts.
   const USERNAME_DOMAIN = String(cfg.usernameDomain || 'wishwash.local').replace(/^@/, '');
   function loginEmail(input) {
     const v = input.trim().toLowerCase();
-    if (v.includes('@')) return v;
     if (!/^[a-z0-9._-]{2,40}$/.test(v)) {
       throw userError('Benutzernamen bestehen nur aus Buchstaben (ohne Umlaute), Ziffern, Punkt, Binde- oder Unterstrich.');
     }
@@ -226,45 +207,6 @@
       if (error) authMsg(errText(error), 'error');
       else f.reset();
     });
-  });
-
-  // ------------------------------------------------------------------
-  // Neues Passwort nach Reset-Link
-  // (Nur relevant, falls später doch Mail-Versand eingerichtet wird.)
-  // ------------------------------------------------------------------
-  function recoveryMsg(text, kind = 'error') {
-    const m = $('#recovery-msg');
-    m.textContent = text || '';
-    m.className = 'msg ' + kind;
-    m.hidden = !text;
-  }
-
-  $('#form-recovery').addEventListener('submit', e => {
-    e.preventDefault();
-    const f = e.currentTarget;
-    busy(f, async () => {
-      const p1 = field(f, 'password').value;
-      const p2 = field(f, 'password2').value;
-      if (p1.length < 8) return recoveryMsg('Das Passwort braucht mindestens 8 Zeichen.');
-      if (p1 !== p2) return recoveryMsg('Die beiden Passwörter stimmen nicht überein.');
-
-      const { error } = await sb.auth.updateUser({ password: p1 });
-      if (error) return recoveryMsg(errText(error));
-
-      f.reset();
-      recoveryMsg('');
-      state.recovery = false;
-      history.replaceState(null, '', appUrl());
-      toast('Passwort geändert. Frohe Weihnachten! 🎄');
-      const { data } = await sb.auth.getSession();
-      route(data.session);
-    });
-  });
-
-  $('#btn-recovery-cancel').addEventListener('click', async () => {
-    state.recovery = false;
-    history.replaceState(null, '', appUrl());
-    await sb.auth.signOut();
   });
 
   $('#btn-logout').addEventListener('click', () => sb.auth.signOut());
@@ -285,7 +227,7 @@
 
   // Beim Zurückkehren in den Tab neu laden (andere könnten etwas übernommen haben).
   document.addEventListener('visibilitychange', () => {
-    if (!document.hidden && state.user && !state.recovery && state.loadedFor) loadAll();
+    if (!document.hidden && state.user && state.loadedFor) loadAll();
   });
 
   // ------------------------------------------------------------------
