@@ -24,8 +24,9 @@
 --     könnte sich jeder registrieren und eure Wünsche sehen.)
 -- ---------------------------------------------------------------------
 create table public.allowed_emails (
-  email    text primary key check (email = lower(email)),
-  added_at timestamptz not null default now()
+  email        text primary key check (email = lower(email)),
+  display_name text check (char_length(btrim(display_name)) between 1 and 40),  -- Startname fürs Profil
+  added_at     timestamptz not null default now()
 );
 alter table public.allowed_emails enable row level security;  -- keine Policies => nur Admin
 revoke all on public.allowed_emails from anon, authenticated;
@@ -58,15 +59,20 @@ language plpgsql
 security definer
 set search_path = ''
 as $$
+declare
+  v_name text;
 begin
-  if not exists (select 1 from public.allowed_emails a where a.email = lower(new.email)) then
+  select a.display_name into v_name from public.allowed_emails a where a.email = lower(new.email);
+  if not found then
     raise exception 'EMAIL_NOT_ALLOWED';
   end if;
 
+  -- Name: aus der Freigabeliste, sonst aus den Metadaten, sonst Teil vor dem @
   insert into public.profiles (id, display_name)
   values (
     new.id,
-    left(coalesce(nullif(btrim(new.raw_user_meta_data ->> 'display_name'), ''),
+    left(coalesce(nullif(btrim(v_name), ''),
+                  nullif(btrim(new.raw_user_meta_data ->> 'display_name'), ''),
                   split_part(new.email, '@', 1)), 40)
   );
   return new;
@@ -327,8 +333,10 @@ notify pgrst, 'reload schema';
 
 -- ---------------------------------------------------------------------
 -- 8) Familienmitglieder freischalten (Beispiel – anpassen & ausführen)
+--    Danach im Dashboard: Authentication → Users → Add user
+--    (gleiche E-Mail, Startpasswort, "Auto Confirm User" anhaken).
 -- ---------------------------------------------------------------------
--- insert into public.allowed_emails (email) values
---   ('mama@example.com'),
---   ('papa@example.com'),
---   ('oma@example.com');
+--    Login per Benutzername: "MMuster" => interne Adresse "mmuster@wishwash.local"
+-- insert into public.allowed_emails (email, display_name) values
+--   ('mmuster@wishwash.local', 'Max Muster'),
+--   ('oma@wishwash.local',     'Oma Rosi');

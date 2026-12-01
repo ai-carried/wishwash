@@ -33,45 +33,20 @@
       <h1 class="brand">🎄 wishwash</h1>
       <p class="tagline">Die Wunschliste für die ganze Familie</p>
 
-      <div class="segmented" role="tablist">
-        <button type="button" role="tab" data-auth-tab="login" aria-selected="true">Anmelden</button>
-        <button type="button" role="tab" data-auth-tab="register" aria-selected="false">Registrieren</button>
-      </div>
-
       <p id="auth-msg" class="msg" role="status" hidden></p>
 
-      <form id="form-login" data-auth-panel="login">
-        <label>E-Mail
-          <input name="email" type="email" autocomplete="email" required>
+      <form id="form-login">
+        <label>Benutzername
+          <input name="username" type="text" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" placeholder="z. B. MMuster" required>
         </label>
         <label>Passwort
           <input name="password" type="password" autocomplete="current-password" required>
         </label>
         <button class="btn primary block" type="submit">Anmelden</button>
-        <button class="linkbtn" type="button" data-auth-tab="forgot">Passwort vergessen?</button>
+        <button class="linkbtn" type="button" id="btn-forgot" aria-expanded="false" aria-controls="forgot-hint">Passwort vergessen?</button>
+        <p id="forgot-hint" class="msg info" hidden>Kein Problem! Melde dich beim Familien-Admin. Der setzt dir ein neues Passwort, das du danach unter 👤 selbst ändern kannst.</p>
       </form>
-
-      <form id="form-register" data-auth-panel="register" hidden>
-        <label>Dein Name
-          <input name="displayName" maxlength="40" autocomplete="nickname" placeholder="z. B. Oma Rosi" required>
-        </label>
-        <label>E-Mail
-          <input name="email" type="email" autocomplete="email" required>
-        </label>
-        <label>Passwort <span class="opt">(mind. 8 Zeichen)</span>
-          <input name="password" type="password" autocomplete="new-password" minlength="8" required>
-        </label>
-        <button class="btn primary block" type="submit">Konto erstellen</button>
-      </form>
-
-      <form id="form-forgot" data-auth-panel="forgot" hidden>
-        <p class="hint">Gib deine E-Mail ein. Du bekommst einen Link, mit dem du ein neues Passwort setzen kannst.</p>
-        <label>E-Mail
-          <input name="email" type="email" autocomplete="email" required>
-        </label>
-        <button class="btn primary block" type="submit">Link senden</button>
-        <button class="linkbtn" type="button" data-auth-tab="login">Zurück zur Anmeldung</button>
-      </form>
+      <p class="hint center">Noch kein Konto? Der Familien-Admin legt es für dich an.</p>
     </div>
   </section>
 
@@ -99,7 +74,7 @@
     <header class="topbar">
       <div class="topbar-inner">
         <span class="logo">🎄 wishwash</span>
-        <button id="btn-profile" class="chip-btn" type="button" title="Namen ändern">👤 <span id="me-name"></span></button>
+        <button id="btn-profile" class="chip-btn" type="button" title="Profil: Name und Passwort">👤 <span id="me-name"></span></button>
         <button id="btn-logout" class="chip-btn" type="button">Abmelden</button>
       </div>
       <nav id="tabs" class="tabs" aria-label="Wunschlisten"></nav>
@@ -173,10 +148,20 @@
   <!-- Dialog: Anzeigename -->
   <dialog id="dlg-profile">
     <form id="form-profile">
-      <h2>Dein Anzeigename</h2>
-      <label>Name
+      <h2>Dein Profil</h2>
+      <p id="profile-msg" class="msg error" role="alert" hidden></p>
+      <label>Anzeigename
         <input name="displayName" maxlength="40" required>
       </label>
+      <fieldset>
+        <legend>Passwort ändern <span class="opt">(optional)</span></legend>
+        <label>Neues Passwort <span class="opt">(mind. 8 Zeichen)</span>
+          <input name="password" type="password" autocomplete="new-password" minlength="8">
+        </label>
+        <label>Neues Passwort wiederholen
+          <input name="password2" type="password" autocomplete="new-password" minlength="8">
+        </label>
+      </fieldset>
       <div class="dlg-actions">
         <button type="button" class="btn ghost" data-close>Abbrechen</button>
         <button type="submit" class="btn primary">Speichern</button>

@@ -59,6 +59,10 @@ code { background: var(--bg); padding: 1px 5px; border-radius: 5px; }
 .muted { color: var(--muted); }
 .opt { font-weight: 400; color: var(--muted); font-size: .85em; }
 .hint { color: var(--muted); font-size: .95rem; margin: 0 0 14px; }
+.hint.center { text-align: center; margin: 16px 0 0; font-size: .9rem; }
+#forgot-hint { margin: 8px 0 0; }
+.auth-card #auth-msg:not([hidden]) { margin-top: 18px; }
+.auth-card #form-login { margin-top: 22px; }
 
 /* ---------- Schnee-Hintergrund (Login & Kopfzeile) ---------- */
 .hero, .topbar {

@@ -52,42 +52,57 @@ Die Tabelle `claims` hat eine Spalte `role` mit den Werten `'lead'` oder `'colla
 2. **SQL Editor → New query**: den kompletten Inhalt von `supabase/schema.sql` einfügen und **Run** klicken.
    *Damit entstehen alle Tabellen, Regeln, Funktionen und der Bild-Bucket `wish-images`.*
 
-### 2. Familienmitglieder freischalten
+> Hast du `schema.sql` schon **vor** der Umstellung auf Admin-Konten ausgeführt? Dann zusätzlich einmal `supabase/migration-01-admin-konten.sql` ausführen.
 
-Im SQL Editor:
+### 2. Auth-Einstellungen: ohne Mail-Versand
 
-```sql
-insert into public.allowed_emails (email) values
-  ('mama@example.com'),
-  ('papa@example.com');
-```
-
-E-Mails immer **kleingeschrieben** eintragen. Ohne Eintrag schlägt die Registrierung mit „nicht freigeschaltet“ fehl.
-
-> **Warum?** Repo und anon-Key sind öffentlich. Ohne Freigabeliste könnte sich jeder registrieren und eure Wünsche lesen.
-
-### 3. E-Mail-Versand einrichten (wichtig für Passwort-Reset!)
-
-Der eingebaute Mailversand von Supabase ist nur zum Ausprobieren gedacht. Er schickt **nur an Mitglieder deines Supabase-Teams** und nur wenige Mails pro Stunde.
-
-Für die Familie richtest du deshalb einen eigenen SMTP-Anbieter ein, z. B. **Resend** oder **Brevo** (beide haben einen kostenlosen Tarif):
-
-- **Authentication → Emails → SMTP Settings** → *Enable custom SMTP* → Zugangsdaten des Anbieters eintragen.
-- Optional unter **Authentication → Emails → Templates** die Texte auf Deutsch ändern, z. B. „Passwort zurücksetzen: Klicke hier …“. Den Platzhalter `{{ .ConfirmationURL }}` dabei unbedingt stehen lassen.
-
-### 4. Auth-Einstellungen
+wishwash verschickt **keine Mails**. Der Admin legt die Konten an, und jeder ändert sein Passwort danach selbst in der App unter 👤.
 
 Unter **Authentication → Sign In / Providers**:
-- **Email** aktiviert lassen, **Confirm email** an.
+- **Email** aktiviert lassen.
+- **Allow new users to sign up** → **aus**. Neue Konten entstehen dann nur noch über das Dashboard.
 - Mindestlänge für Passwörter auf **8** setzen (die App verlangt ebenfalls 8).
+- **Secure password change** aus lassen. Sonst verlangt Supabase beim Passwortwechsel eine Bestätigungsmail.
+
+### 3. Familienmitglied anlegen (pro Person ca. 1 Minute)
+
+Angemeldet wird mit **Benutzername + Passwort**, z. B. `MMuster`. Supabase braucht intern eine E-Mail. Die App hängt deshalb automatisch `@wishwash.local` an (einstellbar über `usernameDomain` in `js/config.js`):
+
+| Benutzername (tippt die Person ein) | interne Adresse (trägst du in Supabase ein) |
+|---|---|
+| `MMuster` | `mmuster@wishwash.local` |
+
+Groß- und Kleinschreibung ist beim Benutzernamen egal. Erlaubt sind Buchstaben ohne Umlaute, Ziffern sowie `.`, `-` und `_`.
+
+**a) Freischalten mit Anzeigename** im SQL Editor (interne Adresse **kleingeschrieben**):
+```sql
+insert into public.allowed_emails (email, display_name) values
+  ('mmuster@wishwash.local', 'Max Muster');
+```
+
+**b) Konto anlegen:** **Authentication → Users → Add user → Create new user**
+- E-Mail: `mmuster@wishwash.local`, ein Startpasswort, ✅ **Auto Confirm User**
+
+**c) Benutzername und Startpasswort persönlich weitergeben.** Die Person meldet sich an und ändert das Passwort unter 👤.
+
+> Wer im Login-Feld ein `@` eintippt, meldet sich mit einer normalen E-Mail-Adresse an. So funktionieren auch Konten, die mit einer echten E-Mail angelegt wurden.
+
+> **Warum die Freigabeliste?** Repo und anon-Key sind öffentlich. Die Liste ist eine zweite Sicherung, falls die Registrierung versehentlich wieder eingeschaltet wird.
+
+**Passwort vergessen?** Dann setzt du es im SQL Editor neu und gibst es der Person weiter:
+```sql
+update auth.users
+set encrypted_password = extensions.crypt('Neues-Startpasswort-1', extensions.gen_salt('bf'))
+where email = 'mmuster@wishwash.local';
+```
+
+### 4. URL-Einstellungen
 
 Unter **Authentication → URL Configuration**:
 - **Site URL:** `https://<dein-github-name>.github.io/wishwash/`
-- **Redirect URLs** (beide eintragen):
-  - `https://<dein-github-name>.github.io/wishwash/**`
-  - `http://localhost:8080/**` (für lokale Tests)
+- **Redirect URLs:** `https://<dein-github-name>.github.io/wishwash/**` und `http://localhost:8080/**`
 
-*Hierher leitet Supabase nach Klick auf einen Bestätigungs- oder Reset-Link weiter. Fehlt die URL, landet man auf der falschen Seite.*
+*Ohne Mail-Versand werden diese Einstellungen kaum gebraucht. Sie sind aber nötig, falls du später doch Mails einrichtest, zum Beispiel über Brevo.*
 
 ### 5. `js/config.js` ausfüllen
 
@@ -117,10 +132,7 @@ Dann im Browser <http://localhost:8080> öffnen.
 
 ### A) Drei Testkonten anlegen
 
-1. Drei Test-Adressen in `allowed_emails` eintragen.
-   Tipp: Bei Gmail funktionieren Plus-Adressen wie `deinname+a@gmail.com`, `deinname+b@gmail.com` und `deinname+c@gmail.com`. Alle Mails landen dann im selben Postfach.
-2. In der App unter **Registrieren** drei Konten anlegen (z. B. „Anna“, „Ben“, „Clara“) und jeweils den Bestätigungslink klicken.
-   *Alternative ohne Mail:* **Authentication → Users → Add user** mit Häkchen bei *Auto Confirm User*. Den Anzeigenamen setzt man dann in der App über 👤.
+Wie in Schritt 3 oben: drei Adressen mit Namen (z. B. „Anna“, „Ben“, „Clara“) in `allowed_emails` eintragen und im Dashboard mit *Auto Confirm User* anlegen. Bei Gmail funktionieren Plus-Adressen wie `deinname+ben@gmail.com`. Supabase behandelt sie als eigene Konten.
 
 ### B) Automatischer Sicherheitstest (API)
 
@@ -144,8 +156,9 @@ Am besten mit zwei Browsern bzw. einem privaten Fenster:
 - [ ] Mit Konto A: sieht bei „Meine Wünsche“ nur **„vergeben“**, keinen Namen
 - [ ] Mit Konto B: **Übergeben** an Clara → C sieht „von dir übernommen“
 - [ ] Mit Konto C: **Zurückgeben** → Wunsch ist wieder „frei“
-- [ ] **Passwort vergessen** → Mail kommt an → Link öffnet „Neues Passwort“ → Login mit neuem Passwort klappt
-- [ ] Registrierung mit einer **nicht freigeschalteten** Adresse wird abgelehnt
+- [ ] 👤 → **Passwort ändern** → abmelden → Login mit neuem Passwort klappt, mit altem nicht mehr
+- [ ] 👤 → **Anzeigename ändern** → andere Konten sehen den neuen Namen
+- [ ] **Passwort-Reset durch Admin** per SQL (siehe Schritt 3) → Login mit dem neuen Startpasswort klappt
 - [ ] Optional: Entwicklertools (F12) → Netzwerk → als A die Anfrage `wish_list` ansehen. `claimed_by` ist `null`.
 
 ---
@@ -173,7 +186,7 @@ Nach etwa einer Minute ist die App unter `https://<dein-github-name>.github.io/w
 
 ## Betrieb
 
-- **Neues Familienmitglied:** E-Mail in `allowed_emails` eintragen und den Link zur Seite schicken.
+- **Neues Familienmitglied:** siehe Setup-Schritt 3, also freischalten, im Dashboard anlegen und das Startpasswort weitergeben.
 - **Konto löschen:** **Authentication → Users** → Benutzer löschen. Profil, Wünsche und Übernahmen werden automatisch mitgelöscht.
 - **Bilder:** Hochgeladene Fotos werden im Browser auf max. 1200 px verkleinert und im öffentlichen Bucket `wish-images` gespeichert. Sie sind über ihre zufällige URL abrufbar, aber nicht auflistbar.
 - **Neue Version von `supabase-js`:** die Versionsnummer in `index.html` anpassen.

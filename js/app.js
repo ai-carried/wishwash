@@ -87,7 +87,7 @@
   }
 
   const ERRORS = {
-    'Invalid login credentials': 'E-Mail oder Passwort ist falsch.',
+    'Invalid login credentials': 'Benutzername oder Passwort ist falsch.',
     'Email not confirmed': 'Bitte bestätige zuerst deine E-Mail-Adresse (Link in der Mail).',
     'User already registered': 'Für diese E-Mail gibt es schon ein Konto.',
     'Database error saving new user': 'Diese E-Mail ist für wishwash nicht freigeschaltet. Bitte frag den Admin der Familie.',
@@ -187,7 +187,8 @@
   }
 
   // ------------------------------------------------------------------
-  // Anmeldung, Registrierung, Passwort vergessen
+  // Anmeldung
+  // (Konten legt der Admin im Supabase-Dashboard an – keine Mails nötig.)
   // ------------------------------------------------------------------
   function authMsg(text, kind = 'info') {
     const m = $('#auth-msg');
@@ -196,64 +197,40 @@
     m.hidden = !text;
   }
 
-  function setAuthTab(tab) {
-    $$('[data-auth-panel]').forEach(f => { f.hidden = f.dataset.authPanel !== tab; });
-    $$('.segmented [data-auth-tab]').forEach(b => b.setAttribute('aria-selected', String(b.dataset.authTab === tab)));
-    $('.segmented').hidden = tab === 'forgot';
-    authMsg('');
-    const first = $(`[data-auth-panel="${tab}"] input`);
-    if (first && window.matchMedia('(min-width: 640px)').matches) first.focus();
+  $('#btn-forgot').addEventListener('click', ev => {
+    const hint = $('#forgot-hint');
+    hint.hidden = !hint.hidden;
+    ev.currentTarget.setAttribute('aria-expanded', String(!hint.hidden));
+  });
+
+  // "MMuster" -> "mmuster@wishwash.local". Wer ein @ eintippt, meldet sich
+  // weiterhin mit einer normalen E-Mail-Adresse an (z. B. der Admin).
+  const USERNAME_DOMAIN = String(cfg.usernameDomain || 'wishwash.local').replace(/^@/, '');
+  function loginEmail(input) {
+    const v = input.trim().toLowerCase();
+    if (v.includes('@')) return v;
+    if (!/^[a-z0-9._-]{2,40}$/.test(v)) {
+      throw userError('Benutzernamen bestehen nur aus Buchstaben (ohne Umlaute), Ziffern, Punkt, Binde- oder Unterstrich.');
+    }
+    return `${v}@${USERNAME_DOMAIN}`;
   }
-  $$('[data-auth-tab]').forEach(b => b.addEventListener('click', () => setAuthTab(b.dataset.authTab)));
 
   $('#form-login').addEventListener('submit', e => {
     e.preventDefault();
     const f = e.currentTarget;
     busy(f, async () => {
-      const { error } = await sb.auth.signInWithPassword({
-        email: field(f, 'email').value.trim(),
-        password: field(f, 'password').value
-      });
+      let email;
+      try { email = loginEmail(field(f, 'username').value); }
+      catch (err) { return authMsg(errText(err), 'error'); }
+      const { error } = await sb.auth.signInWithPassword({ email, password: field(f, 'password').value });
       if (error) authMsg(errText(error), 'error');
       else f.reset();
     });
   });
 
-  $('#form-register').addEventListener('submit', e => {
-    e.preventDefault();
-    const f = e.currentTarget;
-    busy(f, async () => {
-      const displayName = field(f, 'displayName').value.trim();
-      const password = field(f, 'password').value;
-      if (!displayName) return authMsg('Bitte gib deinen Namen ein.', 'error');
-      if (password.length < 8) return authMsg('Das Passwort braucht mindestens 8 Zeichen.', 'error');
-
-      const { data, error } = await sb.auth.signUp({
-        email: field(f, 'email').value.trim(),
-        password,
-        options: { data: { display_name: displayName }, emailRedirectTo: appUrl() }
-      });
-      if (error) return authMsg(errText(error), 'error');
-      f.reset();
-      if (!data.session) {
-        setAuthTab('login');
-        authMsg('Fast geschafft! 📬 Wir haben dir eine E-Mail geschickt. Bitte bestätige deine Adresse über den Link – danach kannst du dich anmelden.', 'ok');
-      }
-    });
-  });
-
-  $('#form-forgot').addEventListener('submit', e => {
-    e.preventDefault();
-    const f = e.currentTarget;
-    busy(f, async () => {
-      const { error } = await sb.auth.resetPasswordForEmail(field(f, 'email').value.trim(), { redirectTo: appUrl() });
-      if (error) return authMsg(errText(error), 'error');
-      authMsg('Wenn es ein Konto mit dieser E-Mail gibt, ist jetzt ein Link unterwegs. Schau auch im Spam-Ordner nach.', 'ok');
-    });
-  });
-
   // ------------------------------------------------------------------
   // Neues Passwort nach Reset-Link
+  // (Nur relevant, falls später doch Mail-Versand eingerichtet wird.)
   // ------------------------------------------------------------------
   function recoveryMsg(text, kind = 'error') {
     const m = $('#recovery-msg');
@@ -632,23 +609,51 @@
   }
 
   // ------------------------------------------------------------------
-  // Anzeigename ändern
+  // Profil: Anzeigename und Passwort ändern (ohne Mail, da angemeldet)
   // ------------------------------------------------------------------
   const dlgProfile = $('#dlg-profile');
   const formProfile = $('#form-profile');
+
+  function profileMsg(text) {
+    const m = $('#profile-msg');
+    m.textContent = text || '';
+    m.hidden = !text;
+  }
+
   $('#btn-profile').addEventListener('click', () => {
+    formProfile.reset();
+    profileMsg('');
     field(formProfile, 'displayName').value = profileName(me());
     dlgProfile.showModal();
   });
+
   formProfile.addEventListener('submit', e => {
     e.preventDefault();
     busy(formProfile, async () => {
+      profileMsg('');
       const name = field(formProfile, 'displayName').value.trim();
-      if (!name) return;
-      const { error } = await sb.from('profiles').update({ display_name: name }).eq('id', me());
-      if (error) { toast(errText(error), true); return; }
+      const p1 = field(formProfile, 'password').value;
+      const p2 = field(formProfile, 'password2').value;
+      if (!name) return profileMsg('Bitte gib einen Namen ein.');
+      if (p1 || p2) {
+        if (p1.length < 8) return profileMsg('Das neue Passwort braucht mindestens 8 Zeichen.');
+        if (p1 !== p2) return profileMsg('Die beiden Passwörter stimmen nicht überein.');
+      }
+
+      const done = [];
+      if (name !== profileName(me())) {
+        const { error } = await sb.from('profiles').update({ display_name: name }).eq('id', me());
+        if (error) return profileMsg(errText(error));
+        done.push('Name');
+      }
+      if (p1) {
+        const { error } = await sb.auth.updateUser({ password: p1 });
+        if (error) return profileMsg(errText(error));
+        done.push('Passwort');
+      }
+
       dlgProfile.close();
-      toast('Name gespeichert.');
+      if (done.length) toast(done.join(' und ') + ' gespeichert. ✨');
       await loadAll();
     });
   });

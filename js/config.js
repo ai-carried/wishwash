@@ -10,6 +10,10 @@
 // ---------------------------------------------------------------
 window.WISHWASH_CONFIG = {
   supabaseUrl: 'https://kucrglvifsdaaoccvkrh.supabase.co',
-  supabaseAnonKey: 'sb_publishable_pdIZVMbvX3WHiY34usHgTg_sYkjNkfr'
+  supabaseAnonKey: 'sb_publishable_pdIZVMbvX3WHiY34usHgTg_sYkjNkfr',
+
+  // Login mit Benutzernamen: "MMuster" wird intern zu "mmuster@wishwash.local".
+  // Beim Anlegen im Supabase-Dashboard genau diese Adresse verwenden.
+  usernameDomain: 'wishwash.local'
 };
 
